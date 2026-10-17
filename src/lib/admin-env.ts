@@ -39,6 +39,10 @@ export function accessListConfig(): ListConfig | null {
  * ADMIN_EMAILS secret, and record the outcome in `params` for AdminSaved.
  * `before` / `after` are allowlistFrom() of the JSON either side of the save.
  *
+ * Only addresses from the JSON (already in this public repo) are named in the
+ * redirect URL, which ends up in browser history and request logs. Secret
+ * admins, and anything else found on the list, are only counted.
+ *
  * Never throws — the commit has already happened. If the list can't be updated
  * (not configured, API error) the page falls back to listing what to change by
  * hand, as before.
@@ -49,12 +53,19 @@ export async function syncBookingAccess(params: URLSearchParams, before: string[
   if (cfg) {
     const result = await syncList(cfg, [...new Set([...after, ...secret])]);
     if (result.ok) {
+      const named = new Set([...before, ...after]);
+      const put = (key: string, emails: string[]) => {
+        const shown = emails.filter((e) => named.has(e.toLowerCase()));
+        if (shown.length) params.set(key, shown.join(','));
+        if (emails.length > shown.length) params.set(`${key}Other`, String(emails.length - shown.length));
+      };
       params.set('list', 'synced');
-      if (result.added.length) params.set('add', result.added.join(','));
-      if (result.removed.length) params.set('remove', result.removed.join(','));
+      put('add', result.added);
+      put('remove', result.removed);
       return;
     }
-    params.set('listError', result.message);
+    // An API error could quote an address back.
+    params.set('listError', result.message.replace(/[^\s@]+@[^\s@]+/g, '[address]'));
   }
   const change = allowlistChange(before, after, secret);
   if (change.add.length) params.set('add', change.add.join(','));
