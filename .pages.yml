@@ -158,6 +158,6 @@ content:
               regex: "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"
               message: Must be a valid email address
             description: >-
-              This address grants booking access for this squad. Changing it does
-              NOT update the Cloudflare Access allowlist — run
-              `node scripts/print-allowlist.mjs` and update the LJFC Emails list.
+              This address grants booking access for this squad. Changing it here does
+              NOT update the LJFC Emails list — afterwards, open /admin/teams on the site
+              and press Save (no changes needed) to rebuild it.

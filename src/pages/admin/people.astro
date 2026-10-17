@@ -14,12 +14,11 @@ export const prerender = false;
 import AdminPage from '../../components/AdminPage.astro';
 import AdminSaved from '../../components/AdminSaved.astro';
 import { getUser } from '../../lib/access';
-import { githubConfig, secretAdminEmails } from '../../lib/admin-env';
+import { githubConfig, syncBookingAccess } from '../../lib/admin-env';
 import { readJson, writeJson } from '../../lib/github';
 import {
   parsePeople,
   allowlistFrom,
-  allowlistChange,
   commitMessage,
   publishedEmails,
 } from '../../lib/admin';
@@ -53,7 +52,11 @@ if (isAdmin && gh) {
         if (before.sha !== sha) {
           conflict = true;
         } else if (JSON.stringify(before.data) === JSON.stringify(people)) {
-          return Astro.redirect(`/admin/people?${new URLSearchParams({ ok: 'No changes to save.' })}#admin`, 303);
+          // Still rebuild the list: saving unchanged is how to repair it by hand.
+          const params = new URLSearchParams({ ok: 'No changes to save.' });
+          const list = allowlistFrom(teams.data, people, bookingSettings);
+          await syncBookingAccess(params, list, list);
+          return Astro.redirect(`/admin/people?${params}#admin`, 303);
         } else {
           const result = await writeJson(
             gh,
@@ -63,14 +66,12 @@ if (isAdmin && gh) {
             commitMessage(PEOPLE, user!.email, publishedEmails(teams.data, before.data))
           );
           if (result.ok) {
-            const change = allowlistChange(
-              allowlistFrom(teams.data, before.data, bookingSettings),
-              allowlistFrom(teams.data, people, bookingSettings),
-              secretAdminEmails()
-            );
             const params = new URLSearchParams({ ok: 'Saved people.', commit: result.commitSha });
-            if (change.add.length) params.set('add', change.add.join(','));
-            if (change.remove.length) params.set('remove', change.remove.join(','));
+            await syncBookingAccess(
+              params,
+              allowlistFrom(teams.data, before.data, bookingSettings),
+              allowlistFrom(teams.data, people, bookingSettings)
+            );
             return Astro.redirect(`/admin/people?${params}#admin`, 303);
           }
           if (result.reason === 'conflict') conflict = true;

@@ -16,13 +16,12 @@ import { env } from 'cloudflare:workers';
 import AdminPage from '../../components/AdminPage.astro';
 import AdminSaved from '../../components/AdminSaved.astro';
 import { getUser } from '../../lib/access';
-import { githubConfig, secretAdminEmails } from '../../lib/admin-env';
+import { githubConfig, syncBookingAccess } from '../../lib/admin-env';
 import { readJson, writeJson } from '../../lib/github';
 import {
   parseTeams,
   removedSquadIds,
   allowlistFrom,
-  allowlistChange,
   commitMessage,
   publishedEmails,
 } from '../../lib/admin';
@@ -71,7 +70,11 @@ if (isAdmin && gh) {
         if (before.sha !== sha) {
           conflict = true;
         } else if (JSON.stringify(before.data) === JSON.stringify(teams)) {
-          return Astro.redirect(`/admin/teams?${new URLSearchParams({ ok: 'No changes to save.' })}#admin`, 303);
+          // Still rebuild the list: saving unchanged is how to repair it by hand.
+          const params = new URLSearchParams({ ok: 'No changes to save.' });
+          const list = allowlistFrom(teams, people.data, bookingSettings);
+          await syncBookingAccess(params, list, list);
+          return Astro.redirect(`/admin/teams?${params}#admin`, 303);
         } else {
           orphans = await upcomingOn(removedSquadIds(before.data, teams));
           if (!orphans.length || form.get('confirm_orphans') === 'yes') {
@@ -83,14 +86,12 @@ if (isAdmin && gh) {
               commitMessage(TEAMS, user!.email, publishedEmails(before.data, people.data))
             );
             if (result.ok) {
-              const change = allowlistChange(
-                allowlistFrom(before.data, people.data, bookingSettings),
-                allowlistFrom(teams, people.data, bookingSettings),
-                secretAdminEmails()
-              );
               const params = new URLSearchParams({ ok: 'Saved teams.', commit: result.commitSha });
-              if (change.add.length) params.set('add', change.add.join(','));
-              if (change.remove.length) params.set('remove', change.remove.join(','));
+              await syncBookingAccess(
+                params,
+                allowlistFrom(before.data, people.data, bookingSettings),
+                allowlistFrom(teams, people.data, bookingSettings)
+              );
               return Astro.redirect(`/admin/teams?${params}#admin`, 303);
             }
             orphans = [];

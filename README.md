@@ -239,10 +239,11 @@ differently:
    the same file. It does **not** touch Contact Us — that page is built from `people.json`
    (committee + age-group coordinators), a separate list. A coordinator is not a squad
    manager and gets no booking rights from being on it.
-2. In the dashboard, add the new address to **`LJFC Emails`** and remove the old one (the admin
-   pages list exactly which addresses to add and remove after each save) —
-   unless the old one still appears elsewhere in `node scripts/print-allowlist.mjs` (someone
-   may manage two squads, or also sit on the committee).
+2. If you used the admin pages, **`LJFC Emails`** has already been updated. Otherwise (Pages
+   CMS, a direct push), save either admin page once with no changes to rebuild it, or add the
+   new address to the list in the dashboard and remove the old one — unless the old one still
+   appears elsewhere in `node scripts/print-allowlist.mjs` (someone may manage two squads, or
+   also sit on the committee).
 
 **Someone joins or leaves the committee** (admins can book for any squad):
 
@@ -260,7 +261,8 @@ differently:
   back, so paste the full list including the existing addresses. Keep a record somewhere
   outside the repo.
 
-Then add or remove them in `LJFC Emails` as above.
+Then rebuild `LJFC Emails` as above (a no-change save on an admin page picks up the new
+secret too).
 
 **Removing someone in a hurry:** take them out of `LJFC Emails` first. That is the gate that
 stops them reaching the Worker at all, and it takes effect without a deploy. Tidy up the repo
@@ -297,8 +299,11 @@ so every public page stays static and the change shows up in 1–2 minutes. In m
 - **Bookings.** A squad's id comes from its age group and name (`u13` + Broncos → `u13-broncos`),
   so renaming, moving or removing a squad detaches its bookings. The Teams page lists squads with
   upcoming bookings and asks for confirmation first.
-- **Booking access.** After a save the page lists the addresses to add to / remove from
-  **`LJFC Emails`**. The list itself still has to be edited in the dashboard.
+- **Booking access.** Every save — including one with no changes — rebuilds **`LJFC Emails`**
+  through the Cloudflare API to exactly: squad managers, admins from the JSON, and the
+  `ADMIN_EMAILS` secret. Anything else on the list is removed, and the page shows what was added
+  and removed. If the API call fails (or `CF_API_TOKEN` isn't set) the page falls back to listing
+  what to change in the dashboard by hand.
 - **Commits** read `Update src/content/… (via admin pages)` and name the editor only if their
   address is already published on the site — admins kept in the `ADMIN_EMAILS` secret stay out
   of this public repo.
@@ -321,8 +326,19 @@ so every public page stays static and the change shows up in 1–2 minutes. In m
    npx wrangler secret put GITHUB_TOKEN
    ```
 
-`GITHUB_REPO` and `GITHUB_BRANCH` are plain vars in `wrangler.jsonc`. Without `GITHUB_TOKEN`
-the pages say saving isn't set up.
+4. **Create a Cloudflare API token** for the list. Dashboard → My Profile → API Tokens →
+   Create Custom Token: permission **Account → Zero Trust → Edit**, account resources limited
+   to this account. Then:
+
+   ```sh
+   npx wrangler secret put CF_API_TOKEN
+   ```
+
+   Save either admin page once with no changes to rebuild the list straight away.
+
+`GITHUB_REPO`, `GITHUB_BRANCH` and `CF_ACCOUNT_ID` are plain vars in `wrangler.jsonc`. Without
+`GITHUB_TOKEN` the pages say saving isn't set up; without `CF_API_TOKEN` they save but leave
+the list to be edited by hand.
 
 Locally, `astro dev` with `?as=chair@littletonjuniorfc.com` signs you in as an admin. Saving
 needs `GITHUB_TOKEN` in `.dev.vars`; set `GITHUB_BRANCH` there to a scratch branch so local

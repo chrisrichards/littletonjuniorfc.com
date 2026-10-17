@@ -7,10 +7,12 @@
 		"directory": "./dist",
 		"binding": "ASSETS"
 	},
-	// Admin pages commit people.json / teams.json here (GITHUB_TOKEN is a secret).
+	// Admin pages commit people.json / teams.json here (GITHUB_TOKEN is a secret),
+	// and rebuild the LJFC Emails list in this account (CF_API_TOKEN is a secret).
 	"vars": {
 		"GITHUB_REPO": "chrisrichards/littletonjuniorfc.com",
-		"GITHUB_BRANCH": "main"
+		"GITHUB_BRANCH": "main",
+		"CF_ACCOUNT_ID": "aa62616a4b9e78ac96b327f9379cc397"
 	},
 	"observability": {
 		"enabled": true

@@ -27,6 +27,10 @@ declare namespace Cloudflare {
     GITHUB_REPO?: string;
     /** Admin pages: branch to commit to (var in wrangler.jsonc). */
     GITHUB_BRANCH?: string;
+    /** Admin pages: token that edits the LJFC Emails list (secret). */
+    CF_API_TOKEN?: string;
+    /** Admin pages: account holding the LJFC Emails list (var in wrangler.jsonc). */
+    CF_ACCOUNT_ID?: string;
   }
 }
 
@@ -37,4 +41,6 @@ interface Env {
   GITHUB_TOKEN?: string;
   GITHUB_REPO?: string;
   GITHUB_BRANCH?: string;
+  CF_API_TOKEN?: string;
+  CF_ACCOUNT_ID?: string;
 }
