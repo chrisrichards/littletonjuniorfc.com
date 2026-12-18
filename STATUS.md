@@ -1,6 +1,6 @@
 # Project status
 
-Last updated: 2026-09-02.
+Last updated: 2026-12-18.
 
 Living document — update this when something material changes (phase completes, decision made, blocker found). For the original detailed plan see [`migration-plan.md`](./migration-plan.md); for the page-by-page audit see [`inventory.md`](./inventory.md).
 
@@ -8,7 +8,29 @@ Living document — update this when something material changes (phase completes
 
 Migration from Joomla to Astro on Cloudflare Workers (static assets, built by Workers Builds). Visitor-facing site is **content-complete and deployed** at https://littletonjuniorfc.yellowfeather.workers.dev, and as of 2026-09-02 has been **fully verified against the live site** — visual diff at 8 pages × 7 widths, plus links, images, PDFs, JS behaviour and head metadata. Four regressions found and fixed, including 27 PDF downloads that were 404ing. **Phase 5 is complete.** The pitch booking system (**Phase 4 is complete**) is deployed: Cloudflare Access is live with a 49-address One-time PIN allowlist, and 100 bookings are imported from 2026-09-01.
 
-**DNS is not switched** — public littletonjuniorfc.com still serves the old Joomla site on AWS Lightsail. The one thing standing between here and cutover is the club resolving 10 review bookings (`scripts/out/bookings-review.txt`). No CMS is in use yet: Keystatic was dropped in favour of Pages CMS (see Decisions #9), whose config is on branch `spike/pages-cms` but has not been opened by an editor. Deferred until after go-live either way.
+**Cut over on 2026-12-18** — littletonjuniorfc.com (DNS now on Cloudflare) serves this Worker; the workers.dev URL above is switched off. Booking uses a shared coach login at the club's request; Access now guards `/admin*` only. 192 bookings were re-imported from a fresh Joomla dump that day. Lightsail stays up as a fallback until about 2027-01-01. No CMS is in use yet: Keystatic was dropped in favour of Pages CMS (see Decisions #9), whose config is on branch `spike/pages-cms` but has not been opened by an editor. Deferred until after go-live either way.
+
+## 2026-12-18 — Cutover
+
+- **DNS** moved from GoDaddy to Cloudflare. Fastmail email records carried across; the
+  `fm1`–`fm3._domainkey` DKIM CNAMEs were imported *proxied*, which broke DKIM until they
+  were set to DNS only. A proxied `*` wildcard also came across and has gone.
+- **Lightsail's Apache was down** when the nameservers flipped (Cloudflare 521; SSH up,
+  80/443 refused) — unrelated to the move, restarted by hand.
+- **Booking sign-in** switched to a shared coach login (`d474f5d`), so `/schedule/book*` and
+  `/api/bookings*` came out of the Access application, which now covers `/admin*` on
+  `littletonjuniorfc.com`.
+- **Bookings**: fresh dump, 192 imported (from 2026-09-01, all matched to a squad). The club
+  resolved five review rows, applied as `CORRECTIONS` in `scripts/migrate-bookings.mjs`
+  (`e0a5796`). The Typhoons U13 rows from the September list now match, since Typhoons is
+  in `teams.json`. Left as-is: four clashes (three already past) and two 3 Oct rows with no
+  pitch.
+- **Worker attached** as a custom domain on the apex; `www` 301s to the apex via a Redirect
+  Rule; Always Use HTTPS on (without it `http://www` gave 522 and the apex served HTTP).
+- **`workers_dev` / `preview_urls` off** in `wrangler.jsonc`, so the zone's rules can't be
+  bypassed.
+- Verified on the live domain: home, `/schedule`, coach login (bad password rejected),
+  `/admin` → Access, PDFs, `/images/downloads/` 301, `/index.php` 404, MX/DKIM intact.
 
 ## 2026-09-02 — Phase 5 close-out (links, PDFs, behaviour, metadata)
 
@@ -295,8 +317,8 @@ launch blocker.
 | 3. Migrate content | ✅ | `scripts/migrate-from-joomla.mjs` + content collections + all 8 navigable pages ported |
 | 4. Booking system | ✅ | Schema, `/schedule`, booking form, endpoints, roles and import all built and deployed. Access application live (One-time PIN; addresses come from the `LJFC Emails` Cloudflare list, seeded with 49); 100 bookings imported from 2026-09-01. Two club-side follow-ups remain (below) — neither is engineering work. |
 | 5. Build + verify | ✅ | Full visual diff against live (8 pages × 7 widths) plus links, images, PDFs, JS behaviour and head metadata all checked 2026-09-02. Four regressions found and fixed — three layout (`91ee803`), plus 27 broken PDF downloads (`82d2063`). |
-| 6. Cutover | ❌ | DNS still on Lightsail. Phase 4 has shipped, so this is now gated only on the club resolving the 10 review bookings. |
-| 7. Decommission | ❌ | Blocked on Phase 6 |
+| 6. Cutover | ✅ | 2026-12-18 — DNS on Cloudflare, Worker on the apex, bookings re-imported (192). |
+| 7. Decommission | ❌ | Lightsail kept as a fallback until about 2027-01-01 |
 
 ## What works
 
@@ -310,13 +332,13 @@ launch blocker.
 - `/privacy-policy` — long-form markdown body
 - `/terms-conditions` — long-form markdown body, fee corrected to 2025/26
 - `/schedule` — public week view, server-rendered from D1
-- `/schedule/book` — booking form, edit and delete, behind Access
+- `/schedule/book` — booking form, edit and delete, behind the shared coach login
 - `/schedule/booking/<id>` — one booking; **public**, editable only for whoever may manage it
 
 ### Cloudflare wiring
 - Account: set up
 - GitHub repo: github.com/chrisrichards/littletonjuniorfc.com
-- Worker: `littletonjuniorfc`, served at `littletonjuniorfc.yellowfeather.workers.dev`
+- Worker: `littletonjuniorfc`, served at `littletonjuniorfc.com` (custom domain); its `workers.dev` and preview URLs are off
 - Workers Builds: connected to the repo, builds + deploys on every push to `main`
 - **Not a Pages project** — `wrangler.jsonc` is a Worker-with-static-assets config (`main` +
   `assets`). `wrangler pages …` commands do not apply; the site does not appear in
@@ -403,13 +425,8 @@ One-time PIN, reading the `LJFC Emails` list seeded from `allowlist()` in
 `src/lib/squads.ts` (49 addresses),
 plus `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD` on the Worker._
 
-What remains is club-side, not engineering:
-
-1. **The 10 review bookings** (`scripts/out/bookings-review.txt`). Nine are Typhoons
-   U13 — a team that books pitches but appears nowhere on the website, so those
-   bookings have no manager email and only committee members can change them. The
-   tenth is one booking made for two squads at once (U14 Vipers/Cobras).
-2. **Whether Typhoons U13 joins `teams.json`** — needs Chris Howes's email address.
+Nothing is blocked. The September list of 10 review bookings was superseded by the
+2026-12-18 import — see that entry above.
 
 ## What's deferred / known issues
 
@@ -424,11 +441,8 @@ What remains is club-side, not engineering:
   has been done throughout. Revisit once the site is live and a non-technical
   editor actually needs it.
 
-### Functional gaps (block public cutover)
-1. **10 bookings need a decision from the club** — `scripts/out/bookings-review.txt`. Nine are
-   Typhoons U13, a team that books pitches but appears nowhere on the website, so those bookings
-   have no manager email and only committee members can change them. The tenth is one booking made
-   for two squads at once (U14 Vipers/Cobras).
+### Functional gaps
+None blocking — the site is live.
 
 _(Legacy URL redirects were here; they are now a closed decision — see
 "Decisions / workarounds worth knowing".)_
@@ -520,16 +534,18 @@ go-live".)
 - [x] Public `/schedule`, Access-gated `/schedule/book`, per-booking `/schedule/booking/<id>`
 - [x] Create, edit and delete, scoped by role
 - [x] 100 bookings imported from 2026-09-01 onwards
-- [ ] Resolve the 10 review items with the club (`scripts/out/bookings-review.txt`)
-- [ ] Decide whether Typhoons U13 should be added to `teams.json` (needs Chris Howes's email)
+- [x] Resolve the review items with the club — five fixed in the 2026-12-18 import; four past/one future clash and two no-pitch rows left as-is
+- [x] Typhoons U13 added to `teams.json`
+- [x] Final import from a fresh dump — 192 bookings, 2026-12-18
 
 ### Phase 5–6: verify + cutover
 - [x] Full visual diff every page against live at desktop + mobile — done 2026-09-02 (`91ee803`); residuals listed in that entry
-- [ ] Lower DNS TTL on littletonjuniorfc.com 24h ahead of cutover
-- [ ] Switch DNS to Cloudflare (low-traffic window, not Fri evening)
-- [ ] Keep Lightsail running ~2 weeks as fallback
-- [ ] Send Access onboarding instructions to managers — they sign in with a one-time code emailed
-      to the address the club holds for them; no password, no account to create
+- [x] Switch DNS to Cloudflare — 2026-12-18
+- [x] Worker on the apex, `www` → apex redirect, Always Use HTTPS
+- [ ] Rate-limit rule on `/api/coach-login`
+- [ ] Keep Lightsail running ~2 weeks as fallback (to about 2027-01-01)
+- [ ] Tell coaches the booking login (replaces the Access onboarding, now that booking uses the
+      shared coach login)
 
 ### Phase 7: decommission
 - [ ] Final Lightsail backup

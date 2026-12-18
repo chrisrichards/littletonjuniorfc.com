@@ -44,7 +44,7 @@ Cloudflare adapter emits. Pages-specific commands (`wrangler pages …`) do not 
 | | |
 | --- | --- |
 | Worker name | `littletonjuniorfc` |
-| Deployed URL | https://littletonjuniorfc.yellowfeather.workers.dev |
+| Deployed URL | https://littletonjuniorfc.com (custom domain; `workers.dev` and preview URLs off) |
 | Build | Workers Builds, connected to `github.com/chrisrichards/littletonjuniorfc.com` |
 | Build command | `npm run build` |
 | D1 | `ljfc-bookings`, bound as `DB` |
@@ -62,8 +62,11 @@ run locally. The build happens on Cloudflare's Linux builders, so its `sharp` di
 macOS one — the emitted AVIFs are a few hundred bytes off a local build's while being
 visually identical. HTML and CSS come out byte-identical.
 
-**DNS is not switched** — `littletonjuniorfc.com` still serves the old Joomla site on
-Lightsail, so a push to `main` updates only the `workers.dev` URL, not the public site.
+**A push to `main` is live** — `littletonjuniorfc.com` has served this Worker since the
+cutover on 2026-12-18. There is no staging URL: the `workers.dev` and preview URLs are
+switched off in `wrangler.jsonc`, so that nothing can reach the Worker around the zone's
+rules (see [Cutover](#cutover-done-2026-12-18)). Check changes locally with
+`npm run build && npm run preview` before pushing.
 
 ### Manual deploy
 
@@ -163,11 +166,13 @@ remote databases — see the next section for the commands.
 > Joomla site. It is knowingly insecure: one password for everyone, no record of who booked,
 > and the coach login can book, edit and delete for every team. See `src/lib/coach-login.ts`.
 > The per-manager Cloudflare Access email sign-in described below is commented out in the
-> booking pages (not deleted) and still protects the admin pages. For the coach login to be
-> reachable, `/schedule/book*` and `/api/bookings*` must be removed from the Access application.
+> booking pages (not deleted) and still protects the admin pages. `/schedule/book*` and
+> `/api/bookings*` were removed from the Access application at cutover, which now covers
+> `/admin*` only; switching the email sign-in back on means adding them again.
 
-`/schedule` is public and server-rendered from D1; `/schedule/book` and `/api/bookings` are
-behind Cloudflare Access. Managers can create, edit and delete bookings for their own squads;
+`/schedule` is public and server-rendered from D1; `/schedule/book` and `/api/bookings` need
+the coach login (above). With the per-manager email sign-in, they sit behind Cloudflare
+Access instead, and managers can create, edit and delete bookings for their own squads;
 committee members for any. Delete is a soft cancel — the row stays with `cancelled_at` set,
 so the slot frees up but the record of who booked what is kept. Schema lives in `migrations/`:
 
@@ -211,7 +216,8 @@ named **`LJFC Emails`**, in the dashboard under:
 
 > **Zero Trust → Reusable components → Lists**
 
-The Access application for `/schedule/book*` and `/api/bookings*` references that list, so
+The Access application (`/admin*`; it also covered `/schedule/book*` and `/api/bookings*`
+before the coach login) references that list, so
 adding or removing someone is done there, in one place, rather than by editing the policy.
 
 **These are two separate gates, and they drift.** The list decides who may *reach* the
@@ -352,23 +358,38 @@ Locally, `astro dev` with `?as=chair@littletonjuniorfc.com` signs you in as an a
 needs `GITHUB_TOKEN` in `.dev.vars`; set `GITHUB_BRANCH` there to a scratch branch so local
 tests don't commit to `main` and deploy.
 
-### Still open before cutover
+### Cutover (done 2026-12-18)
 
-Everything in this section used to list Access, redirects and the booking system as unbuilt.
-All three are done — see `STATUS.md` for the detail. What actually remains:
+`littletonjuniorfc.com` now serves this Worker. What was done, and where it lives:
 
-- **10 review bookings** need a decision from the club (`scripts/out/bookings-review.txt`) —
-  the only real cutover blocker
-- **The CMS has not been used by an editor yet.** Keystatic was dropped in favour of
-  Pages CMS; `.pages.yml` covers `people.json` and `teams.json`, but nobody has opened
-  it in the Pages CMS UI or been invited as an editor. Not a cutover blocker — content
-  is edited by changing files in this repo, which is how it has been done throughout
-- **Legacy Joomla URLs** (`index.php?option=com_*`, `/component/*`) are deliberately *not*
-  redirected and will 404. The one exception is the PDFs, which moved from
-  `/images/downloads/` to `/downloads/` and carry a 301 in `public/_redirects`
+- **DNS moved from GoDaddy to Cloudflare** (nameservers `christina` / `luke.ns.cloudflare.com`).
+  Club email is Fastmail and was carried across: the two MX records, the SPF TXT, and the
+  `fm1`–`fm3._domainkey` DKIM CNAMEs. **The DKIM CNAMEs must stay DNS only (grey cloud)** —
+  the import proxied them, which silently broke DKIM signing.
+- **The Worker is a custom domain on the apex.** `www` is a proxied CNAME to the apex, and a
+  Redirect Rule (Rules → Redirect Rules, `www to apex`) sends it to
+  `https://littletonjuniorfc.com${path}` with a 301, keeping the query string.
+- **Always Use HTTPS** is on (SSL/TLS → Edge Certificates); without it the apex served plain
+  HTTP and `http://www` returned 522.
+- **Access** now covers `/admin*` only, on `littletonjuniorfc.com` (same application, so
+  `ACCESS_AUD` is unchanged). Booking uses the shared coach login.
+- **Bookings** — 192 imported from the 2026-12-18 Joomla dump (from 2026-09-01), with the
+  club's fixes to five rows applied in `scripts/migrate-bookings.mjs` (`CORRECTIONS`). The
+  pre-import D1 state is in `scripts/out/d1-before-final.sql` (not committed); D1 Time
+  Travel covers the rest.
+- **`workers_dev` and `preview_urls` are off** in `wrangler.jsonc`.
 
-### Cutover (not done)
+Still to do:
 
-Full checklist in `migration-plan.md` §6. In short: lower the DNS TTL 24h ahead, cut over in
-a low-traffic window, point DNS at Cloudflare, and leave the Lightsail server running for
-~2 weeks as a rollback.
+- **Rate-limit rule on `/api/coach-login`** (Security → Security rules → Rate limiting) —
+  the shared password is otherwise open to unlimited guessing.
+- **Decommission Lightsail** after ~2 weeks of clean running (from about 2027-01-01): final
+  backup, stop the instance, cancel the subscription.
+- **Booking review leftovers** (`scripts/out/bookings-review.txt`): four pitch clashes
+  imported as-is (only 21 Feb 2027, Eagles U15 / Legends U18 on Bottom, is still ahead) and
+  two 3 Oct rows with no pitch, not imported.
+- **The CMS has not been used by an editor yet.** `.pages.yml` (branch `spike/pages-cms`)
+  covers `people.json` and `teams.json`, but nobody has opened it in the Pages CMS UI.
+- **Legacy Joomla URLs** (`index.php?option=com_*`, `/component/*`) deliberately 404. The
+  one exception is the PDFs, which moved from `/images/downloads/` to `/downloads/` and
+  carry a 301 in `public/_redirects`.
