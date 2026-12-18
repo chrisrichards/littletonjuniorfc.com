@@ -378,13 +378,18 @@ tests don't commit to `main` and deploy.
   pre-import D1 state is in `scripts/out/d1-before-final.sql` (not committed); D1 Time
   Travel covers the rest.
 - **`workers_dev` and `preview_urls` are off** in `wrangler.jsonc`.
+- **Rate limit on `/api/coach-login`** (zone → Security → Security rules, `coach-login brute
+  force`): 5 requests per 10 s per IP, then blocked for 10 s — the most the Free plan allows,
+  so a long random `COACH_PASSWORD` is still the real protection. Tested: the 6th quick bad
+  login gets a 429. The rule is why the `workers.dev` URL must stay off.
+- **Joomla's `coach` user is blocked**, so visitors whose DNS still points at Lightsail can't
+  book there. The last Joomla booking was created 2026-12-11 and is in D1.
 
 Still to do:
 
-- **Rate-limit rule on `/api/coach-login`** (Security → Security rules → Rate limiting) —
-  the shared password is otherwise open to unlimited guessing.
-- **Decommission Lightsail** after ~2 weeks of clean running (from about 2027-01-01): final
-  backup, stop the instance, cancel the subscription.
+- **Decommission Lightsail** after ~2 weeks of clean running (from about 2027-01-01): take
+  one last dump and check `josbg_jux_timetable_events` is unchanged (re-import if not), then
+  a final backup, stop the instance, cancel the subscription.
 - **Booking review leftovers** (`scripts/out/bookings-review.txt`): four pitch clashes
   imported as-is (only 21 Feb 2027, Eagles U15 / Legends U18 on Bottom, is still ahead) and
   two 3 Oct rows with no pitch, not imported.

@@ -29,6 +29,10 @@ Migration from Joomla to Astro on Cloudflare Workers (static assets, built by Wo
   Rule; Always Use HTTPS on (without it `http://www` gave 522 and the apex served HTTP).
 - **`workers_dev` / `preview_urls` off** in `wrangler.jsonc`, so the zone's rules can't be
   bypassed.
+- **Rate limit** on `/api/coach-login` (5 per 10 s per IP, 10 s block); tested, the 6th
+  quick bad login gets a 429. **Joomla's `coach` user blocked** so stale-DNS visitors can't
+  book on Lightsail; a second dump at 11:54 had an identical bookings table (last booking
+  created 2026-12-11).
 - Verified on the live domain: home, `/schedule`, coach login (bad password rejected),
   `/admin` → Access, PDFs, `/images/downloads/` 301, `/index.php` 404, MX/DKIM intact.
 
@@ -542,7 +546,8 @@ go-live".)
 - [x] Full visual diff every page against live at desktop + mobile — done 2026-09-02 (`91ee803`); residuals listed in that entry
 - [x] Switch DNS to Cloudflare — 2026-12-18
 - [x] Worker on the apex, `www` → apex redirect, Always Use HTTPS
-- [ ] Rate-limit rule on `/api/coach-login`
+- [x] Rate-limit rule on `/api/coach-login` — 5 per 10 s per IP, 10 s block (Free plan); 6th bad login → 429
+- [x] Block Joomla's `coach` user, so nobody books on the old site during DNS propagation
 - [ ] Keep Lightsail running ~2 weeks as fallback (to about 2027-01-01)
 - [ ] Tell coaches the booking login (replaces the Access onboarding, now that booking uses the
       shared coach login)
