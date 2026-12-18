@@ -1,10 +1,14 @@
 ---
 /*
- * Booking form — behind Cloudflare Access.
+ * Booking form — behind the shared coach login (src/lib/coach-login.ts).
  *
- * Access is configured to protect /schedule/book*, so an unauthenticated
- * visitor never reaches this code. The role check below is the second gate: it
- * decides what a signed-in person may do, which Access cannot express.
+ * A visitor who isn't signed in gets the username / password form, which posts
+ * to /api/coach-login. The coach login may book for any team.
+ *
+ * Previously Cloudflare Access protected /schedule/book* with a per-manager
+ * email sign-in, and the role check below was the second gate deciding what a
+ * signed-in person may do. That path is commented out, not deleted, so it can
+ * be switched back on.
  */
 export const prerender = false;
 
@@ -13,12 +17,16 @@ import BaseLayout from '../../layouts/BaseLayout.astro';
 import Hero from '../../components/Hero.astro';
 import Section from '../../components/Section.astro';
 import { listRange, byId, pitches, type Booking } from '../../lib/bookings';
-import { getUser } from '../../lib/access';
-import { squads, squadsForEmail, adminExample } from '../../lib/squads';
+// Email sign-in (Cloudflare Access), replaced by the shared coach login:
+// import { getUser } from '../../lib/access';
+// import { adminExample } from '../../lib/squads';
+import { getBookingUser, managesAll } from '../../lib/coach-login';
+import { squads, squadsForEmail } from '../../lib/squads';
 import { today, addDays, formatLong } from '../../lib/dates';
 import settings from '../../content/settings/bookings.json';
 
-const user = await getUser(Astro.request);
+// const user = await getUser(Astro.request);
+const user = await getBookingUser(Astro.session);
 
 const ok = Astro.url.searchParams.get('ok');
 const err = Astro.url.searchParams.get('err');
@@ -34,7 +42,7 @@ if (user && user.role !== 'none' && Number.isInteger(editId) && editId > 0) {
   const b = await byId(env.DB, editId);
   const mayManage =
     b && !b.cancelled_at &&
-    (user.role === 'admin' || (b.manager_email !== null && b.manager_email === user.email));
+    (managesAll(user.role) || (b.manager_email !== null && b.manager_email === user.email));
   editing = mayManage ? b : null;
 }
 
@@ -46,8 +54,8 @@ const durationOf = (b: Booking) => {
 const now = today();
 const maxDate = addDays(now, settings.maxWeeksAhead * 7);
 
-// Admins may book for any squad; a manager only for the squads they run.
-const mine = user ? (user.role === 'admin' ? squads : squadsForEmail(user.email)) : [];
+// Admins and the coach login may book for any squad; a manager only for the squads they run.
+const mine = user ? (managesAll(user.role) ? squads : squadsForEmail(user.email)) : [];
 
 /*
  * Just this person's own bookings — the ones they are the manager for, plus any
@@ -58,6 +66,8 @@ const mine = user ? (user.role === 'admin' ? squads : squadsForEmail(user.email)
  *
  * Imported Joomla rows have booked_by NULL and manager_email set, so a manager
  * still sees the bookings that were migrated for their squad.
+ *
+ * For the shared coach login this is every booking made with that login.
  */
 const upcoming =
   user && user.role !== 'none'
@@ -83,48 +93,73 @@ for (let m = 0; m < 24 * 60; m += settings.slotMinutes) {
 
       {
         !user ? (
-          import.meta.env.DEV ? (
-            <>
-              <h5>Not signed in</h5>
-              <p>
-                On the live site Cloudflare Access handles this: it asks for your email address,
-                emails you a one-time code, and only then lets you through to this page. Access
-                does not run in front of a local dev server, so pick an identity instead:
-              </p>
-              <ul class="sched-devsignin">
-                <li>
-                  <a href={`/schedule/book?as=${squads[0].managerEmail}`}>
-                    {squads[0].managerEmail}
-                  </a>{' '}
-                  — team manager ({squads[0].label})
-                </li>
-                <li>
-                  <a href={`/schedule/book?as=${adminExample()}`}>{adminExample()}</a> — committee,
-                  can book for any team
-                </li>
-                <li>
-                  <a href="/schedule/book?as=nobody@example.com">nobody@example.com</a> — not on the
-                  allowlist, to check it is refused
-                </li>
-              </ul>
-              <p>
-                Add <code>?as=</code> to any URL to switch, or{' '}
-                <a href="/schedule/book?as=">sign out</a>. This only exists in dev — it is compiled
-                out of the deployed site.
-              </p>
-            </>
-          ) : (
-            <>
-              <h5>Not signed in</h5>
-              <p>
-                Booking is only open to team managers, and sign-in is handled by Cloudflare Access
-                before you reach this page — so seeing this message usually means the sign-in did
-                not complete. Try <a href="/schedule/book#schedule">loading the page again</a>; if it keeps
-                happening, contact your Age Group Coordinator on the{' '}
-                <a href="/contact-us">Contact us</a> page.
-              </p>
-            </>
-          )
+          <>
+            <h5>Sign in to book a pitch</h5>
+            <p>
+              Sign in with the coaches' username and password. If you don't have them, contact
+              your Age Group Coordinator on the <a href="/contact-us">Contact us</a> page.
+            </p>
+            <form class="sched-form" method="POST" action="/api/coach-login">
+              <label>
+                Username
+                <input type="text" name="username" required autocomplete="username" />
+              </label>
+              <label>
+                Password
+                <input type="password" name="password" required autocomplete="current-password" />
+              </label>
+              <div class="sched-form-actions">
+                <button class="uk-button uk-button-default" type="submit">Sign in</button>
+              </div>
+            </form>
+          </>
+          /*
+           * Email sign-in (Cloudflare Access), replaced by the shared coach login
+           * above. To switch back, restore this branch and the getUser() import.
+           *
+           import.meta.env.DEV ? (
+             <>
+               <h5>Not signed in</h5>
+               <p>
+                 On the live site Cloudflare Access handles this: it asks for your email address,
+                 emails you a one-time code, and only then lets you through to this page. Access
+                 does not run in front of a local dev server, so pick an identity instead:
+               </p>
+               <ul class="sched-devsignin">
+                 <li>
+                   <a href={`/schedule/book?as=${squads[0].managerEmail}`}>
+                     {squads[0].managerEmail}
+                   </a>{' '}
+                   — team manager ({squads[0].label})
+                 </li>
+                 <li>
+                   <a href={`/schedule/book?as=${adminExample()}`}>{adminExample()}</a> — committee,
+                   can book for any team
+                 </li>
+                 <li>
+                   <a href="/schedule/book?as=nobody@example.com">nobody@example.com</a> — not on the
+                   allowlist, to check it is refused
+                 </li>
+               </ul>
+               <p>
+                 Add <code>?as=</code> to any URL to switch, or{' '}
+                 <a href="/schedule/book?as=">sign out</a>. This only exists in dev — it is compiled
+                 out of the deployed site.
+               </p>
+             </>
+           ) : (
+             <>
+               <h5>Not signed in</h5>
+               <p>
+                 Booking is only open to team managers, and sign-in is handled by Cloudflare Access
+                 before you reach this page — so seeing this message usually means the sign-in did
+                 not complete. Try <a href="/schedule/book#schedule">loading the page again</a>; if it keeps
+                 happening, contact your Age Group Coordinator on the{' '}
+                 <a href="/contact-us">Contact us</a> page.
+               </p>
+             </>
+           )
+           */
         ) : user.role === 'none' ? (
           <p>
             <strong>{user.email}</strong> is not on the list of team managers. If you should be,
@@ -206,7 +241,9 @@ for (let m = 0; m < 24 * 60; m += settings.slotMinutes) {
                 As an admin you can also <a href="/admin/teams">edit teams and people</a>.
               </p>
             )}
-            <h5 class="sched-upcoming-title">Your upcoming bookings</h5>
+            <h5 class="sched-upcoming-title">
+              {user.role === 'coach' ? 'Upcoming bookings made with the coach login' : 'Your upcoming bookings'}
+            </h5>
             {upcoming.length === 0 ? (
               <p>
                 You have no upcoming bookings. Every team's bookings are on the{' '}
@@ -245,6 +282,12 @@ for (let m = 0; m < 24 * 60; m += settings.slotMinutes) {
               {user.role === 'admin' ? ' (committee)' : ''}. <a href="/schedule#schedule">Back to the schedule</a>
               .
             </p>
+            {user.role === 'coach' && (
+              <form method="POST" action="/api/coach-login">
+                <input type="hidden" name="action" value="logout" />
+                <button class="uk-button uk-button-default" type="submit">Sign out</button>
+              </form>
+            )}
           </>
         )
       }

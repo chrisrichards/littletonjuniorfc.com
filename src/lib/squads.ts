@@ -46,7 +46,11 @@ export function squadsForEmail(email: string): Squad[] {
   return squads.filter((s) => s.managerEmail === e);
 }
 
-export type Role = 'admin' | 'manager' | 'none';
+/*
+ * 'coach' is the shared booking login (src/lib/coach-login.ts), never returned
+ * by roleFor(): it can book for any team, like an admin, but has no admin pages.
+ */
+export type Role = 'admin' | 'coach' | 'manager' | 'none';
 
 /*
  * Admins can book and cancel for any squad; managers only for their own.

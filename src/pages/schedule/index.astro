@@ -13,7 +13,9 @@ import Hero from '../../components/Hero.astro';
 import Section from '../../components/Section.astro';
 import { listRange, pitches, type Booking } from '../../lib/bookings';
 import { squadById } from '../../lib/squads';
-import { getUser } from '../../lib/access';
+// Email sign-in (Cloudflare Access), replaced by the shared coach login:
+// import { getUser } from '../../lib/access';
+import { getBookingUser } from '../../lib/coach-login';
 import {
   today,
   weekStart,
@@ -39,15 +41,17 @@ for (const b of rows) {
   cells.set(key, [...(cells.get(key) ?? []), b]);
 }
 
-// Signed-in managers get a Book button; everyone else just reads. Access only
-// guards /schedule/book, so an anonymous visitor here is expected, not an error.
-let canBook = false;
-try {
-  const user = await getUser(Astro.request);
-  canBook = user?.role === 'manager' || user?.role === 'admin';
-} catch {
-  canBook = false; // ACCESS_* unconfigured — degrade to the public view
-}
+// Signed-in coaches get a Book button; everyone else just reads. Only
+// /schedule/book needs sign-in, so an anonymous visitor here is expected.
+// let canBook = false;
+// try {
+//   const user = await getUser(Astro.request);
+//   canBook = user?.role === 'manager' || user?.role === 'admin';
+// } catch {
+//   canBook = false; // ACCESS_* unconfigured — degrade to the public view
+// }
+const bookingUser = await getBookingUser(Astro.session);
+const canBook = !!bookingUser && bookingUser.role !== 'none';
 
 const todayIso = today();
 const label = (b: Booking) => squadById(b.squad_id)?.label ?? b.team_label;

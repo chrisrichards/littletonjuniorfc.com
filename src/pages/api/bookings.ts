@@ -1,8 +1,10 @@
 import type { APIRoute } from 'astro';
 import { env } from 'cloudflare:workers';
 import { create, update, cancel, byId, pitches, type Booking } from '../../lib/bookings';
-import { getUser } from '../../lib/access';
-import { squadById, squadsForEmail } from '../../lib/squads';
+// Email sign-in (Cloudflare Access), replaced by the shared coach login:
+// import { getUser } from '../../lib/access';
+import { getBookingUser, managesAll } from '../../lib/coach-login';
+import { squadById, squadsForEmail, type Role } from '../../lib/squads';
 import { isValidDate, isValidTime, addMinutes, today, addDays } from '../../lib/dates';
 import settings from '../../content/settings/bookings.json';
 
@@ -13,8 +15,10 @@ export const prerender = false;
  * works without client JS; the reply is a redirect back to the form carrying an
  * `ok` or `err` message.
  *
- * Cloudflare Access guards this route, but authorisation is still enforced here
- * — Access proves who you are, it does not decide which squads you may book for.
+ * Signed in with the shared coach login (src/lib/coach-login.ts), which may
+ * book for any squad. The per-manager rules below still apply if the Cloudflare
+ * Access email sign-in is switched back on — Access proves who you are, it does
+ * not decide which squads you may book for.
  */
 
 /*
@@ -42,9 +46,9 @@ const back = (params: Record<string, string>, target = '/schedule/book') =>
     headers: { Location: `${target}?${new URLSearchParams(params)}#schedule` },
   });
 
-/** Who may change a given booking: admins anything, managers their own. */
-function canManage(user: { email: string; role: string }, b: Booking): boolean {
-  return user.role === 'admin' || (b.manager_email !== null && b.manager_email === user.email);
+/** Who may change a given booking: admins / the coach login anything, managers their own. */
+function canManage(user: { email: string; role: Role }, b: Booking): boolean {
+  return managesAll(user.role) || (b.manager_email !== null && b.manager_email === user.email);
 }
 
 /*
@@ -54,7 +58,7 @@ function canManage(user: { email: string; role: string }, b: Booking): boolean {
  */
 function readBooking(
   form: FormData,
-  user: { email: string; role: string }
+  user: { email: string; role: Role }
 ): { err: string } | { fields: NonNullable<Parameters<typeof update>[2]> } {
   const pitch = String(form.get('pitch') ?? '');
   const date = String(form.get('date') ?? '');
@@ -70,8 +74,8 @@ function readBooking(
   const squad = squadById(squadId);
   if (!squad) return { err: 'Pick a team.' };
 
-  // A manager books only for their own squads; an admin books for anyone.
-  if (user.role !== 'admin' && !squadsForEmail(user.email).some((s) => s.id === squad.id)) {
+  // A manager books only for their own squads; an admin or the coach login for anyone.
+  if (!managesAll(user.role) && !squadsForEmail(user.email).some((s) => s.id === squad.id)) {
     return { err: `You are not listed as the manager of ${squad.label}.` };
   }
 
@@ -107,8 +111,9 @@ const clashMessage = (pitch: string, existing: Booking[]) =>
   `${pitches.find((p) => p.id === pitch)!.label} is already booked that day: ` +
   existing.map((c) => `${c.team_label} ${c.start_time}\u2013${c.end_time}`).join(', ') + '.';
 
-export const POST: APIRoute = async ({ request }) => {
-  const user = await getUser(request);
+export const POST: APIRoute = async ({ request, session }) => {
+  // const user = await getUser(request);
+  const user = await getBookingUser(session);
   if (!user) return back({ err: 'Not signed in. Please sign in and try again.' });
   if (user.role === 'none') {
     return back({ err: `${user.email} is not on the list of team managers.` });

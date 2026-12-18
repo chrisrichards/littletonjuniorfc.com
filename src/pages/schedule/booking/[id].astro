@@ -8,10 +8,11 @@
  *
  *   - can manage it  -> the same form as /schedule/book, plus Delete
  *   - signed in, not theirs -> read-only
- *   - not signed in  -> read-only, with a link that takes them through Access
+ *   - not signed in  -> read-only, with a link to sign in at /schedule/book
  *
- * Access sets its cookie for the whole site, so a manager who has signed in at
- * /schedule/book is recognised here too without a second prompt.
+ * Signed in with the shared coach login (src/lib/coach-login.ts), whose session
+ * cookie covers the whole site, so it can manage every booking here. The email
+ * sign-in (Cloudflare Access) it replaced is commented out below.
  */
 export const prerender = false;
 
@@ -20,7 +21,9 @@ import BaseLayout from '../../../layouts/BaseLayout.astro';
 import Hero from '../../../components/Hero.astro';
 import Section from '../../../components/Section.astro';
 import { byId, pitchLabel, pitches, type Booking } from '../../../lib/bookings';
-import { getUser } from '../../../lib/access';
+// Email sign-in (Cloudflare Access), replaced by the shared coach login:
+// import { getUser } from '../../../lib/access';
+import { getBookingUser, managesAll } from '../../../lib/coach-login';
 import { squads, squadsForEmail } from '../../../lib/squads';
 import { today, addDays, formatLong, weekStart } from '../../../lib/dates';
 import settings from '../../../content/settings/bookings.json';
@@ -33,16 +36,17 @@ if (!booking || booking.cancelled_at) {
   return new Response(null, { status: 404, statusText: 'Booking not found' });
 }
 
-let user = null;
-try {
-  user = await getUser(Astro.request);
-} catch {
-  user = null; // ACCESS_* unconfigured — fall back to the read-only view
-}
+// let user = null;
+// try {
+//   user = await getUser(Astro.request);
+// } catch {
+//   user = null; // ACCESS_* unconfigured — fall back to the read-only view
+// }
+const user = await getBookingUser(Astro.session);
 
 const canManage =
   !!user &&
-  (user.role === 'admin' ||
+  (managesAll(user.role) ||
     (user.role === 'manager' &&
       booking.manager_email !== null &&
       booking.manager_email === user.email));
@@ -52,7 +56,7 @@ const err = Astro.url.searchParams.get('err');
 
 const now = today();
 const maxDate = addDays(now, settings.maxWeeksAhead * 7);
-const mine = user?.role === 'admin' ? squads : user ? squadsForEmail(user.email) : [];
+const mine = user && managesAll(user.role) ? squads : user ? squadsForEmail(user.email) : [];
 
 const times: string[] = [];
 for (let m = 0; m < 24 * 60; m += settings.slotMinutes) {

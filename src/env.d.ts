@@ -31,6 +31,9 @@ declare namespace Cloudflare {
     CF_API_TOKEN?: string;
     /** Admin pages: account holding the LJFC Emails list (var in wrangler.jsonc). */
     CF_ACCOUNT_ID?: string;
+    /** Shared coach booking login (secrets; see src/lib/coach-login.ts). */
+    COACH_USERNAME?: string;
+    COACH_PASSWORD?: string;
   }
 }
 
@@ -43,4 +46,6 @@ interface Env {
   GITHUB_BRANCH?: string;
   CF_API_TOKEN?: string;
   CF_ACCOUNT_ID?: string;
+  COACH_USERNAME?: string;
+  COACH_PASSWORD?: string;
 }

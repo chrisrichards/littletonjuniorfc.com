@@ -158,6 +158,14 @@ remote databases — see the next section for the commands.
 
 ### Pitch bookings (D1)
 
+> **Booking sign-in is currently a shared coach login** (username and password in the
+> `COACH_USERNAME` / `COACH_PASSWORD` Worker secrets and `.dev.vars`), kept at the club's request to match the old
+> Joomla site. It is knowingly insecure: one password for everyone, no record of who booked,
+> and the coach login can book, edit and delete for every team. See `src/lib/coach-login.ts`.
+> The per-manager Cloudflare Access email sign-in described below is commented out in the
+> booking pages (not deleted) and still protects the admin pages. For the coach login to be
+> reachable, `/schedule/book*` and `/api/bookings*` must be removed from the Access application.
+
 `/schedule` is public and server-rendered from D1; `/schedule/book` and `/api/bookings` are
 behind Cloudflare Access. Managers can create, edit and delete bookings for their own squads;
 committee members for any. Delete is a soft cancel — the row stays with `cancelled_at` set,
