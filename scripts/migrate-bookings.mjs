@@ -71,6 +71,23 @@ const COL = {
   endtime: 20,
 };
 
+/*
+ * The club's decisions on individual rows from scripts/out/bookings-review.txt
+ * (2026-12-18), applied before anything else looks at the row. Keyed by Joomla
+ * id; `date` must still match, so a row that has since been changed in Joomla
+ * is reported rather than silently overwritten.
+ *   title    replaces the free-text title, so it matches a squad
+ *   endtime  replaces the end time
+ *   manager  a teams.json manager name to record instead of the squad's own
+ */
+const CORRECTIONS = {
+  2253: { date: '2026-09-02', title: 'Kites U15', manager: 'Ryan Lavelle' }, // was "Kites U15 vs Falcons U15"
+  2187: { date: '2026-09-03', title: 'Vipers U14' }, // was "U14 Vipers/Cobras"
+  2316: { date: '2026-09-20', title: 'Astros U12' }, // was "Astro U12"
+  2382: { date: '2026-10-18', title: 'Tornadoes U13' }, // was "U13 Tornados"
+  2275: { date: '2026-12-20', endtime: '15:30' }, // Typhoons U13, was 13:30-13:30
+};
+
 /** Split `INSERT INTO x VALUES (…),(…);` into rows, respecting quotes/escapes. */
 function parseInsertRows(dump, table) {
   const re = new RegExp('INSERT INTO `' + table + '` VALUES (.+?);\\n', 'gs');
@@ -224,6 +241,18 @@ const byMonth = {};
 
 for (const r of events) {
   const id = r[COL.id];
+  let fix = CORRECTIONS[id] ?? null;
+  if (fix && r[COL.startdate] !== fix.date) {
+    unmapped.push({
+      id,
+      title: r[COL.title] ?? '',
+      date: r[COL.startdate],
+      reason: `correction not applied: expected date ${fix.date}, row now has ${r[COL.startdate]}`,
+    });
+    fix = null;
+  }
+  if (fix?.title) r[COL.title] = fix.title;
+  if (fix?.endtime) r[COL.endtime] = fix.endtime;
   const title = r[COL.title] ?? '';
   const date = r[COL.startdate];
   const reject = (reason) => unmapped.push({ id, title, date, reason });
@@ -285,7 +314,12 @@ for (const r of events) {
       renamedFrom = title;
     }
   }
-  const manager = squad ?? matchManager(r[COL.description] ?? '');
+  const fixedManager = fix?.manager ? squads.find((s) => s.managerName === fix.manager) : null;
+  if (fix?.manager && !fixedManager) {
+    console.error(`Correction for joomla id ${id}: no manager "${fix.manager}" in teams.json`);
+    process.exit(1);
+  }
+  const manager = fixedManager ?? squad ?? matchManager(r[COL.description] ?? '');
   if (!squad) reject(`no squad matched title "${title}" (imported with squad_id NULL)`);
 
   byMonth[date.slice(0, 7)] = (byMonth[date.slice(0, 7)] ?? 0) + 1;
